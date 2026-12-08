@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useSyncExternalStore } from "react";
+import { useState, useRef, useSyncExternalStore } from "react";
 import SimulationScene from "./components/SimulationScene";
 import Charts from "./components/Charts";
 import Controls from "./components/Controls";
@@ -60,12 +60,13 @@ function App() {
   };
   // Pause: the loop goes on to the next 0.1 s mark (at most 0.09 s more) and stops there
   const pause = () => setStopAt(simulation.time);
-  // The ⏱ panel: Record stops at "Stop at"; Playback plays "From" to "To". The typed text is kept
-  // here, so it is still there after closing. Empty = no stop / the whole recording.
+  // The ⏱ panel: Record stops at "Stop at"; Playback plays "From" to "To". Empty = no stop / the
+  // whole recording. Two copies: what the boxes show (while typing too), and the last good times,
+  // kept by Enter or a click outside. Play uses only the good ones.
   const [timePanelOpen, setTimePanelOpen] = useState(false);
   const [timeText, setTimeText] = useState(NO_TIME_TEXT);
-  // One function that stays the same, so the panel doesn't add its "click outside" listener again on every frame
-  const closeTimePanel = useCallback(() => setTimePanelOpen(false), []);
+  const [savedTimes, setSavedTimes] = useState(NO_TIME_TEXT);
+  const [timeError, setTimeError] = useState(null); // the red message after a bad time
   // Open tab: "intro" (big scene + sliders) or "charts". Both share the same data, like PhET.
   const [tab, setTab] = useState("intro");
   const isCharts = tab === "charts";
@@ -210,6 +211,8 @@ function App() {
     setPins([]);
     setArrows(NO_ARROWS);
     setTimeText(NO_TIME_TEXT);
+    setSavedTimes(NO_TIME_TEXT);
+    setTimeError(null);
     setData({
       // A copy, not START_STATE itself: a new first point tells the charts
       // "new recording", so they forget the old zoom (see useChartZoom)
@@ -226,20 +229,68 @@ function App() {
     const time = evaluateNumber(text);
     return time === null ? null : nearestMark(time);
   };
+  // What is wrong with the typed times (null = all good). Empty = no stop / the whole recording.
+  const checkTimes = ({ stopAt, from, to }) => {
+    const notNumber = (text) => text.trim() !== "" && evaluateNumber(text) === null;
+    if (isRecording) {
+      if (notNumber(stopAt)) return "Type a time in seconds, like 2.5.";
+      const stop = typedTime(stopAt);
+      return stop !== null && stop <= simulation.time
+        ? `${formatTime(stop)} s has already passed (now ${formatTime(simulation.time)} s).`
+        : null;
+    }
+    if (notNumber(from) || notNumber(to)) return "Type a time in seconds, like 2.5.";
+    const start = typedTime(from);
+    const end = typedTime(to);
+    if ([start, end].some((t) => t !== null && (t < 0 || t > recordedSeconds))) return `Pick a time from 0 to ${formatTime(recordedSeconds)} s.`;
+    return start !== null && end !== null && end <= start ? "“To” must be later than “From”." : null;
+  };
+  // Enter, a click outside, or ⏱: good times are kept and the panel closes. A bad time: a red
+  // message, the boxes go back to the last good times, and the panel stays open.
+  // Nothing typed: it just closes (no check, so an old time is not judged again).
+  const confirmTimes = () => {
+    const changed = Object.keys(timeText).some((key) => timeText[key] !== savedTimes[key]);
+    const error = changed ? checkTimes(timeText) : null;
+    if (error) {
+      setTimeText(savedTimes);
+      setTimeError(error);
+      return;
+    }
+    setSavedTimes(timeText);
+    setTimeError(null);
+    setTimePanelOpen(false);
+  };
+  // Esc or ✕: close, and drop what was typed
+  const cancelTimes = () => {
+    setTimeText(savedTimes);
+    setTimeError(null);
+    setTimePanelOpen(false);
+  };
+
   // Playback plays playFrom..playTo, inside the recording (empty = its start / its end).
-  // "To" not after "From": the whole recording plays, and the panel says why.
-  const typedFrom = typedTime(timeText.from);
-  const typedTo = typedTime(timeText.to);
-  const rangeError = typedFrom !== null && typedTo !== null && typedTo <= typedFrom ? "“To” must be later than “From”." : null;
+  // Saved times are always good; keepInside is only for a shorter recording after Clear Data.
   const keepInside = (time) => Math.min(Math.max(time, 0), recordedSeconds);
-  const playFrom = rangeError ? 0 : keepInside(typedFrom ?? 0);
-  const playTo = rangeError ? recordedSeconds : keepInside(typedTo ?? recordedSeconds);
+  const playFrom = keepInside(typedTime(savedTimes.from) ?? 0);
+  const playTo = keepInside(typedTime(savedTimes.to) ?? recordedSeconds);
+  const savedStop = typedTime(savedTimes.stopAt);
+
+  // The recording stopped on its "Stop at" time: that stop is done, so the box empties
+  // (Play then records on, until a new time is typed). Same pattern as useChartZoom: React allows
+  // changing state during render when it is checked against the last value.
+  const [wasPlaying, setWasPlaying] = useState(playing);
+  if (wasPlaying !== playing) {
+    setWasPlaying(playing);
+    if (!playing && isRecording && savedStop === simulation.time) {
+      const noStop = (prev) => ({ ...prev, stopAt: "" });
+      setTimeText(noStop);
+      setSavedTimes(noStop);
+    }
+  }
 
   // Where Play stops on its own. Record: "Stop at", if it is still ahead (null = no stop). Playback: "To".
   const plannedStop = () => {
     if (!isRecording) return playTo;
-    const stop = typedTime(timeText.stopAt);
-    return stop !== null && stop > simulation.time ? stop : null;
+    return savedStop !== null && savedStop > simulation.time ? savedStop : null;
   };
 
   // Reset All only asks when there is a recording to lose
@@ -295,10 +346,12 @@ function App() {
   // There is some pin that we are not standing on
   const canGoToPin = pins.some((p) => p !== pinAtNow);
 
-  // A → B in the ⏱ panel: From and To become the two pin times (the earlier one first)
+  // A → B in the ⏱ panel: From and To become the two pin times (the earlier one first).
+  // Like typing: Enter or a click outside keeps them.
   const rangeFromPins = () => {
     const [first, last] = pins.map((p) => p.time).sort((a, b) => a - b);
     setTimeText((prev) => ({ ...prev, from: formatTime(first), to: formatTime(last) }));
+    setTimeError(null);
   };
 
   // Jump to a time in the recording (chart drag, frame buttons, pins). clockTime puts it
@@ -491,7 +544,7 @@ function App() {
           {/* The ⏱ button: opens the panel for "Stop at" (Record) and "From / To" (Playback) */}
           <button
             type="button"
-            onClick={() => setTimePanelOpen((open) => !open)}
+            onClick={() => (timePanelOpen ? confirmTimes() : setTimePanelOpen(true))}
             aria-expanded={timePanelOpen}
             aria-controls="time-panel"
             aria-label="Stop time and play range"
@@ -513,12 +566,16 @@ function App() {
           <TimePanel
             isRecording={isRecording}
             text={timeText}
-            error={isRecording ? null : rangeError}
+            error={timeError}
             locked={playing}
             canUsePins={pins.length === 2}
-            onTextChange={(key, value) => setTimeText((prev) => ({ ...prev, [key]: value }))}
+            onTextChange={(key, value) => {
+              setTimeText((prev) => ({ ...prev, [key]: value }));
+              setTimeError(null);
+            }}
             onUsePins={rangeFromPins}
-            onClose={closeTimePanel}
+            onConfirm={confirmTimes}
+            onCancel={cancelTimes}
           />
         )}
         </div>
