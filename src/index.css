@@ -98,6 +98,9 @@ input[type="range"].hslider::-moz-range-thumb {
   border: 3px solid #fff;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), inset 0 -2px 3px rgba(0, 0, 0, 0.3);
 }
+/* The value is past the slider's end: the knob fades to 40% (the bar stays the same) */
+input[type="range"].past-end::-webkit-slider-thumb { opacity: 0.4; }
+input[type="range"].past-end::-moz-range-thumb { opacity: 0.4; }
 /* A hand over the bead says "drag me". The bead grows a little when the mouse is on it,
    and more while pressed (the hand closes). Only when the slider can move
    (not in Playback, not when turned off).

@@ -13,6 +13,8 @@ function PhysicsInput({ id, label, symbol, unit, value, min, max, color, disable
   const [draft, setDraft] = useState(null); // null = not typing right now
   const shown = String(Math.round(value * 100) / 100); // 2 decimals
   const text = draft ?? shown;
+  // Past the slider's end (the box says 15, the slider stops at 10): the knob fades, so it doesn't look like 10
+  const pastEnd = value > max || value < min;
 
   // Valid input is sent up; invalid input is simply dropped, so the box
   // falls back to showing the last real value. Unchanged text is skipped,
@@ -95,7 +97,7 @@ function PhysicsInput({ id, label, symbol, unit, value, min, max, color, disable
       aria-label={`${label} slider`}
       onChange={(e) => onChange(Number(e.target.value))}
       // Read-only (Playback): locked, with a grey knob (it still shows the value). Disabled: greyed.
-      className={`${className} ${readOnly ? "cursor-default" : "disabled:opacity-50 disabled:cursor-not-allowed"}`}
+      className={`${className} ${pastEnd ? "past-end" : ""} ${readOnly ? "cursor-default" : "disabled:opacity-50 disabled:cursor-not-allowed"}`}
       style={{ color: readOnly ? KAREN_INPUT.lockedKnob : color }}
     />
   );
