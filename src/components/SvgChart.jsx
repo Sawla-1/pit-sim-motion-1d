@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { makeScale, invertScale, makeTicks, evenTicks, decimateMinMax, toPath, findNearestPoint } from "../utils/chartMath";
+import { makeScale, invertScale, makeTicks, evenTicks, decimateMinMax, toPath, roundToPixelStep, pointNearX } from "../utils/chartMath";
 import { placePinLabels, labelWidth } from "../utils/pinLabels";
 import { formatNumber } from "../utils/formatNumber";
 
@@ -21,7 +21,8 @@ const Y_NUMBERS = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 // pins = [{ name, x, y, text }] in data units; `text` is the label's words.
 // onScrub(xValue) = called with the x under the pointer while it is pressed
 // and dragged. Leave it out and the chart can't be dragged.
-function SvgChart({ points, color, xMin, xMax, yMin, yMax, showXNumbers, label, nowX, nowColor = "#f59e0b", fadeAfterNow = false, pins = [], onScrub }) {
+// xSteps = the round x values that hover and scrub land on, smallest first (see roundToPixelStep)
+function SvgChart({ points, color, xMin, xMax, yMin, yMax, showXNumbers, label, nowX, nowColor = "#f59e0b", fadeAfterNow = false, pins = [], onScrub, xSteps }) {
   const ref = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [hover, setHover] = useState(null); // the point under the pointer, in pixels
@@ -79,23 +80,25 @@ function SvgChart({ points, color, xMin, xMax, yMin, yMax, showXNumbers, label, 
   const pixelX = (event) => event.clientX - event.currentTarget.getBoundingClientRect().left;
   const pixelY = (event) => event.clientY - event.currentTarget.getBoundingClientRect().top;
   const fromX = invertScale(left, right, xMin, xEnd); // pixel → x value
+  // The x under the pointer, rounded to a step the mouse can reach
+  const pickX = (event) => roundToPixelStep(fromX(pixelX(event)), (xEnd - xMin) / (right - left), xSteps);
 
   const handlePointerDown = (event) => {
     if (!onScrub || !ready) return;
     dragging.current = true;
     event.currentTarget.setPointerCapture(event.pointerId); // keep getting moves even if it slides off
     event.preventDefault();
-    onScrub(fromX(pixelX(event)));
+    onScrub(pickX(event));
   };
 
   const handlePointerMove = (event) => {
     if (!ready) return;
     const x = pixelX(event);
     const y = pixelY(event);
-    if (dragging.current) onScrub(fromX(x));
-    // Show the tooltip only when the pointer is inside the plot and close to a point
+    if (dragging.current) onScrub(pickX(event));
+    // The tooltip: anywhere inside the plot (up or down doesn't matter), on the line's point at the picked x
     const inside = x >= left && x <= right && y >= top && y <= bottom;
-    const point = inside ? findNearestPoint(points, { toX, toY, fromX }, x, y, 10) : null;
+    const point = inside ? pointNearX(points, pickX(event)) : null;
     setHover(point && { point, x: toX(point.x), y: toY(point.y) });
   };
 

@@ -7,6 +7,10 @@ import SvgChart from "./SvgChart";
 import { SERIES_COLORS } from "../styles/seriesColors";
 import { MODE_COLORS } from "../styles/karenStyles";
 
+// Hover and scrub land on these times (s): the smallest that is at least a pixel wide.
+// 0.01 = one clock step, so zoomed in, every recorded point can be reached.
+const TIME_STEPS = [0.01, 0.1, 1, 10];
+
 // Each chart's line as {x, y} points. `old` = the lines for an earlier version
 // of the recording: only the new points are turned into {x, y}.
 function growSeries(old, recordedData, keys) {
@@ -150,6 +154,7 @@ function Charts({ charts, data, simulation, pins, onSeek, showScrubHint, inputs 
                   text: `(${formatNumber(pin.time, 2)}, ${formatNumber(pin[key], 2)})`,
                 }))}
                 onScrub={isPlayback ? handleScrub : undefined}
+                xSteps={TIME_STEPS}
               />
             </ChartPanel>
           );

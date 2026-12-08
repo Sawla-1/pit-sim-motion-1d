@@ -15,10 +15,10 @@ import { calculatePhysicsStep, calculateDragStep } from "./engine/kinematics1d";
 import { compileFormula } from "./utils/evaluateFormula";
 import { calculateFormulaStep } from "./engine/formulaMotion";
 import { formatNumber } from "./utils/formatNumber";
+import { clockTime } from "./utils/clock";
 import { installMode, watchInstallMode, openInstallBox } from "./offline/installPrompt";
 
-const FRAME_STEP = 0.1; // seconds moved by one Next/Previous frame click
-const PIN_TOLERANCE = 0.05; // seconds: "same time" for Unpin (half a frame step)
+const FRAME_STEP = 0.1; // seconds between the marks that Next/Previous frame go to
 const FORMULA_TOOK_OVER = "Formula stopped. You took control.";
 // Where everything starts: standing still at 0 (meters, m/s, m/s², seconds)
 const START_STATE = { position: 0, velocity: 0, acceleration: 0, time: 0 };
@@ -115,7 +115,7 @@ function App() {
       return;
     }
     if (!Number.isFinite(compiled.evaluate(simulation.time))) {
-      setFormulaError(`This formula gives no number at t = ${formatNumber(simulation.time, 1)} s.`);
+      setFormulaError(`This formula gives no number at t = ${formatNumber(simulation.time, 2)} s.`);
       return;
     }
     setFormulaError(null);
@@ -133,7 +133,7 @@ function App() {
   // One frame of formula motion. null = the formula gave no number, so it stops.
   const onFormulaStep = (sim, frameTime) => {
     const next = calculateFormulaStep(activeFormula.evaluate, sim, frameTime);
-    if (!next) stopFormula(`Formula stopped: it gave no number at t = ${formatNumber(sim.time, 1)} s.`);
+    if (!next) stopFormula(`Formula stopped: it gave no number at t = ${formatNumber(sim.time, 2)} s.`);
     return next;
   };
 
@@ -150,7 +150,7 @@ function App() {
 
   // Pinned snapshots { name, time, position, velocity, acceleration }: [] / [A] / [A, B]
   const [pins, setPins] = useState([]);
-  const pinAtNow = pins.find((p) => Math.abs(p.time - simulation.time) < PIN_TOLERANCE);
+  const pinAtNow = pins.find((p) => p.time === simulation.time); // times are exact (whole clock steps)
   const isPinned = pinAtNow !== undefined;
 
   useSimulationLoop({
@@ -241,9 +241,10 @@ function App() {
   // There is some pin that we are not standing on
   const canGoToPin = pins.some((p) => p !== pinAtNow);
 
-  // Jump to a time in the recording (chart drag, frame buttons, pins)
+  // Jump to a time in the recording (chart drag, frame buttons, pins). clockTime puts it
+  // on a whole clock step, so it lands on a recorded point (3.0500000000000003 → 3.05).
   const handleSeek = (newTime) => {
-    setSimulation(resolvePlaybackState(data.recordedData, newTime).simulation);
+    setSimulation(resolvePlaybackState(data.recordedData, clockTime(newTime)).simulation);
   };
 
   // Dragging on a chart: remember it (the hint goes away), then move the time
@@ -252,9 +253,11 @@ function App() {
     handleSeek(newTime);
   };
 
-  // Step playback one frame forward / back (clamped so time never goes below 0)
-  const handleNextFrame = () => handleSeek(simulation.time + FRAME_STEP);
-  const handlePrevFrame = () => handleSeek(Math.max(0, simulation.time - FRAME_STEP));
+  // Next / Previous frame: to the next / previous 0.1 s mark (2.95 → 3.0 → 3.1, and 2.95 → 2.9).
+  // Never below 0.
+  const marks = Math.round(simulation.time * 100) / 10; // 2.95 → 29.5 (whole numbers first: no float noise)
+  const handleNextFrame = () => handleSeek((Math.floor(marks) + 1) * FRAME_STEP);
+  const handlePrevFrame = () => handleSeek(Math.max(0, Math.ceil(marks) - 1) * FRAME_STEP);
 
   // Handler for simulation parameter changes
   const handleSimulationChange = (changes) => {
@@ -428,7 +431,8 @@ function App() {
           )}
           <div className={`${KAREN_TIME} ${isRecording ? KAREN_TIME_EDGE.record : KAREN_TIME_EDGE.playback}`}>
             {playing && <span className="hidden max-lg:flex mr-1.5">{statusDot}</span>}
-            {formatNumber(simulation.time, 1)} s
+            {/* Playing: whole seconds, cut ("3 s" only once 3 s is reached). Stopped: exact, 2 decimals */}
+            {playing ? Math.floor(simulation.time) : formatNumber(simulation.time, 2)} s
           </div>
         </div>
         </div>
@@ -507,7 +511,7 @@ function App() {
           title="Reset all settings?"
           message={
             <>
-              Your {formatNumber(recordedSeconds, 1)} s recording will be deleted.
+              Your {formatNumber(recordedSeconds, 2)} s recording will be deleted.
               <span className="block font-semibold text-rose-700">This cannot be undone.</span>
             </>
           }
