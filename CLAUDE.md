@@ -31,9 +31,11 @@ change, ask: "would this change be required if we added simulation #2?"
 
 ## Things the code does not tell you
 
-- The loop uses the real time between frames (`requestAnimationFrame`), clamped to
-  `MAX_FRAME_TIME` (0.1 s). It is not a fixed timestep. `App.jsx` passes the engine
-  step functions into the hook, so the hook never imports the engine.
+- The loop uses a fixed clock: time moves only in whole 0.01 s steps (`CLOCK_STEP`),
+  1 or 2 per frame. Frame time (clamped to `MAX_FRAME_TIME`, 0.1 s) that isn't a whole
+  step yet waits for the next frame, so every time is exact (2.95, never 2.9517).
+  `App.jsx` passes the engine step functions into the hook, so the hook never imports
+  the engine.
 - Playback position is `simulation.time` (there is no `playbackTime`). The mode is
   `data.selectedMode`: `'record'` or `'playback'`.
 - `PhysicsInput` keeps a draft string only while the user types. It shows the live value

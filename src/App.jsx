@@ -145,8 +145,8 @@ function App() {
     return calculatePhysicsStep(sim, frameTime);
   };
 
-  // One frame of Playback: move time on a little, and look up that moment
-  const onPlaybackStep = (sim, dat, frameTime) => resolvePlaybackState(dat.recordedData, sim.time + frameTime);
+  // One clock step of Playback: look up the recorded state at this time (the loop gives the time)
+  const onPlaybackStep = (dat, time) => resolvePlaybackState(dat.recordedData, time);
 
   // Pinned snapshots { name, time, position, velocity, acceleration }: [] / [A] / [A, B]
   const [pins, setPins] = useState([]);
@@ -289,7 +289,7 @@ function App() {
       d.released = true; // the loop stops him in its next frame
       return;
     }
-    // Paused (e.g. the 10-minute limit): the loop isn't running, so end the drag here
+    // Paused (e.g. the 5-minute limit): the loop isn't running, so end the drag here
     drag.current = null;
     if (d) setSimulation((prev) => ({ ...prev, velocity: 0, acceleration: 0 }));
   };
