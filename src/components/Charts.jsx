@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { formatNumber } from "../utils/formatNumber";
+import { formatTime } from "../utils/clock";
 import { newItemsStart } from "../utils/newItemsStart";
 import { useChartZoom } from "../hooks/useChartZoom";
 import { ChartZoomControls, ChartPanel } from "./ChartControls";
@@ -8,8 +9,8 @@ import { SERIES_COLORS } from "../styles/seriesColors";
 import { MODE_COLORS } from "../styles/karenStyles";
 
 // Hover and scrub land on these times (s): the smallest that is at least a pixel wide.
-// 0.01 = one clock step, so zoomed in, every recorded point can be reached.
-const TIME_STEPS = [0.01, 0.1, 1, 10];
+// 0.1 = a mark, where every stop is (see formatTime)
+const TIME_STEPS = [0.1, 1, 10];
 
 // Each chart's line as {x, y} points. `old` = the lines for an earlier version
 // of the recording: only the new points are turned into {x, y}.
@@ -151,10 +152,11 @@ function Charts({ charts, data, simulation, pins, onSeek, showScrubHint, inputs 
                   name: pin.name,
                   x: pin.time,
                   y: pin[key],
-                  text: `(${formatNumber(pin.time, 2)}, ${formatNumber(pin[key], 2)})`,
+                  text: `(${formatTime(pin.time)}, ${formatNumber(pin[key], 2)})`,
                 }))}
                 onScrub={isPlayback ? handleScrub : undefined}
                 xSteps={TIME_STEPS}
+                formatX={formatTime}
               />
             </ChartPanel>
           );

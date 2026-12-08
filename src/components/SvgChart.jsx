@@ -22,7 +22,8 @@ const Y_NUMBERS = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 // onScrub(xValue) = called with the x under the pointer while it is pressed
 // and dragged. Leave it out and the chart can't be dragged.
 // xSteps = the round x values that hover and scrub land on, smallest first (see roundToPixelStep)
-function SvgChart({ points, color, xMin, xMax, yMin, yMax, showXNumbers, label, nowX, nowColor = "#f59e0b", fadeAfterNow = false, pins = [], onScrub, xSteps }) {
+// formatX(x) = the x number's text in the hover tooltip (2 decimals if left out)
+function SvgChart({ points, color, xMin, xMax, yMin, yMax, showXNumbers, label, nowX, nowColor = "#f59e0b", fadeAfterNow = false, pins = [], onScrub, xSteps, formatX = (x) => formatNumber(x, 2) }) {
   const ref = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [hover, setHover] = useState(null); // the point under the pointer, in pixels
@@ -208,7 +209,7 @@ function SvgChart({ points, color, xMin, xMax, yMin, yMax, showXNumbers, label, 
 
           {/* hover: a dot on the point and a dark box with (time, value) */}
           {hover && (() => {
-            const text = `(${formatNumber(hover.point.x, 2)}, ${formatNumber(hover.point.y, 2)})`;
+            const text = `(${formatX(hover.point.x)}, ${formatNumber(hover.point.y, 2)})`;
             const width = labelWidth(text);
             const boxX = Math.max(left, Math.min(hover.x - width / 2, right - width)); // stay inside the plot
             const boxY = hover.y - 40 >= top ? hover.y - 40 : hover.y + 14; // above, or below if no room

@@ -1,8 +1,11 @@
 import { useRef, useEffect } from "react";
-import { CLOCK_STEP, clockTime } from "../utils/clock";
+import { CLOCK_STEP, clockTime, markAtOrBefore } from "../utils/clock";
 
+// stopAt = stop on the first 0.1 s mark at or after this time (null = don't stop). The loop
+// checks this with its own time, which can be a step or two ahead of what React has drawn.
 export function useSimulationLoop({
   playing,
+  stopAt = null,
   simulation,
   data,
   setSimulation,
@@ -48,6 +51,7 @@ export function useSimulationLoop({
     let raf;
     const MAX_FRAME_TIME = 0.1; // seconds; caps the time from a stalled frame
     const MAX_RECORD_TIME = 300; // seconds (5 min); auto-pause so recordedData can't grow unbounded
+    const stopsHere = (time) => stopAt !== null && time >= stopAt && time === markAtOrBefore(time);
 
     function loop(now) {
       const frameTime = Math.min((now - last.current) / 1000, MAX_FRAME_TIME);
@@ -57,7 +61,7 @@ export function useSimulationLoop({
         let sim = simulationRef.current;
         const dat = dataRef.current;
         const added = []; // Record: the new states of this frame
-        let stop = false;
+        let stop = stopsHere(sim.time); // already on that mark: stop before moving on
         saved.current += frameTime;
 
         while (saved.current >= CLOCK_STEP && !stop) {
@@ -67,7 +71,7 @@ export function useSimulationLoop({
             // PLAYBACK: look up the recorded state at this time (it stops at the end)
             const result = onPlaybackStep(dat, time);
             sim = result.simulation;
-            stop = result.isEndOfPlayback;
+            stop = result.isEndOfPlayback || stopsHere(time);
           } else {
             // RECORD: onRecordStep gives the next state (the hook does not care
             // where it comes from). null = it cannot go on, so pause.
@@ -77,7 +81,7 @@ export function useSimulationLoop({
             } else {
               sim = { ...next, time }; // the exact time, without float noise
               added.push(sim);
-              stop = time >= MAX_RECORD_TIME; // the 5 min limit
+              stop = time >= MAX_RECORD_TIME || stopsHere(time); // or the 5 min limit
             }
           }
         }
@@ -103,5 +107,5 @@ export function useSimulationLoop({
     // The setters never change. The two step functions are new on every render
     // of App, so this effect (and the loop) starts again each time. `last` lives
     // outside the effect, so no time is lost when it does.
-  }, [playing, setSimulation, setData, setPlaying, onRecordStep, onPlaybackStep]);
+  }, [playing, stopAt, setSimulation, setData, setPlaying, onRecordStep, onPlaybackStep]);
 }
