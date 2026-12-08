@@ -56,6 +56,7 @@ const ARROW_LINE = 0.5; // how thick the line is (a little thicker than the rule
 const ARROW_TIP = 1.0; // how long and how wide the tip is (it sticks out above and below the ruler)
 const ARROW_SEE_THROUGH = 0.65; // fill opacity: 1 = solid (the ruler still shows through a little)
 const ARROW_TIP_MAX_PX = 56; // the tip is never taller than this on screen, so a phone held sideways doesn't get a huge tip
+const ARROW_TOP_BODY = 0.5; // the acceleration arrow lies on top: its body is half as thick, so the velocity arrow under it still shows
 const ARROW_EDGE_GAP = 2; // px kept free between the tip and the edge, so the outline shows
 const ARROW_OUTLINE = "#1f2937"; // thin dark edge, the same dark as the pins
 const ARROW_MIN_PX = 30; // the shortest arrow on screen (pixels), so a small value still shows its way
@@ -273,7 +274,8 @@ function SimulationScene({ position, velocity, acceleration, arrows, pins = [], 
   // No arrow when the number box shows 0. A small value still gets a short arrow (ARROW_MIN_PX),
   // so its way shows. A short arrow gets a smaller tip (at most half its length), so it still looks
   // like an arrow. Drawn as one shape: along the line, round the tip, and back along the line.
-  const arrow = (value, color) => {
+  // body = how thick the body is (1 = normal; the arrow on top is thinner, see ARROW_TOP_BODY).
+  const arrow = (value, color, body = 1) => {
     if (Math.abs(value) < ARROW_ZERO) return null;
     const direction = Math.sign(value);
     const startX = toWorldX(position);
@@ -284,7 +286,7 @@ function SimulationScene({ position, velocity, acceleration, arrows, pins = [], 
     const thick = compact ? RULER_SCALE_BIG : 1; // the phone look: 2 times thicker, like the ruler
     const tip = Math.min(ARROW_TIP * thick, ARROW_TIP_MAX_PX / view.zoom, Math.abs(tipX - startX) / 2); // the tip is as wide as it is long
     const neckX = tipX - direction * tip; // where the line meets the tip
-    const line = Math.min(ARROW_LINE * thick, tip / 2) / 2; // half the line's thickness
+    const line = (body * Math.min(ARROW_LINE * thick, tip / 2)) / 2; // half the line's thickness
     const half = tip / 2; // half the tip's width
     const y = GROUND_Y;
     const corners = [
@@ -413,7 +415,7 @@ function SimulationScene({ position, velocity, acceleration, arrows, pins = [], 
               velocity, then acceleration over it. A press goes through them to the man. */}
           <g pointerEvents="none">
             {arrows?.velocity && arrow(velocity, SERIES_COLORS.velocity.arrow)}
-            {arrows?.acceleration && arrow(acceleration, SERIES_COLORS.acceleration.arrow)}
+            {arrows?.acceleration && arrow(acceleration, SERIES_COLORS.acceleration.arrow, ARROW_TOP_BODY)}
           </g>
 
           {/* The pins' dots on the ground, in front of the bar: dark ring, white middle (like the chart's) */}
