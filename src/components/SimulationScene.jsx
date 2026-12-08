@@ -54,7 +54,7 @@ const MOVING_THRESHOLD = 0.1; // m/s; at or below this he stands
 const ARROW_LENGTH = 0.8;
 const ARROW_LINE = 0.3; // how thick the line is
 const ARROW_TIP = 0.6; // how long and how wide the tip is
-const ARROW_SEE_THROUGH = 0.25; // fill opacity: 1 = solid (light, so the man and the ruler show through)
+const ARROW_SEE_THROUGH = 0.5; // fill opacity: 1 = solid (half, so the ruler still shows through)
 const ARROW_EDGE_GAP = 2; // px kept free between the tip and the edge, so the outline shows
 const ARROW_OUTLINE_PX = 2; // the outline is in the arrow's own color, so with the light fill the
 // arrow still has its chart color (red velocity, green acceleration)
