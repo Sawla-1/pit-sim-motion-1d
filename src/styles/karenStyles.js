@@ -137,11 +137,18 @@ export const KAREN_GLOW = {
 
 // The row across the top of the scene: the mode badge and the time box. The time box is at the right
 // end on every screen (the tabs are at the top-left). Taps go through it to the scene and the tabs.
-export const KAREN_TOP_ROW = "absolute top-2 inset-x-2 z-10 flex items-center justify-end gap-3 pointer-events-none";
+export const KAREN_TOP_ROW = "absolute top-2 inset-x-2 z-10 flex items-center justify-end gap-3 max-sm:gap-1.5 pointer-events-none";
 // The time box (Stitch look): a beige box with an edge (brown in Record, blue in Playback), dark text.
 // Phones (upright or sideways): smaller (28px tall, 16px numbers), so the boy has more room.
 export const KAREN_TIME_EDGE = { record: "[--time-edge:#82542A]", playback: "[--time-edge:#2563EB]" };
 export const KAREN_TIME = "h-9 min-w-[96px] px-3 flex items-center justify-center rounded-md border-2 border-(--time-edge) bg-[#EBD9BC] shadow-sm font-mono text-xl font-bold text-[#1C1917] max-sm:h-7 max-sm:min-w-[72px] max-sm:px-2 max-sm:text-base sideways:h-7 sideways:min-w-[72px] sideways:px-2 sideways:text-base";
+// The ⏱ button left of the time box: the same height, edge and beige (phones: smaller, like the time box).
+// pointer-events-auto: the top row lets taps through, but this button must get them.
+export const KAREN_TIME_BUTTON = "pointer-events-auto h-9 w-9 flex items-center justify-center rounded-md border-2 border-(--time-edge) bg-[#EBD9BC] shadow-sm text-[#1C1917] cursor-pointer transition hover:brightness-105 active:scale-95 max-sm:h-7 max-sm:w-7 sideways:h-7 sideways:w-7";
+// The ⏱ panel: a white card just under the time box (the Formula panel's look), over the scene and the charts
+export const KAREN_TIME_PANEL = "absolute right-2 top-12 max-sm:top-10 sideways:top-10 z-30 w-[min(260px,calc(100vw-16px))] rounded-2xl border-t-4 border-blue-600 bg-white shadow-xl p-3 flex flex-col gap-2";
+// A → B in the ⏱ panel: a small light button (greyed when there are not 2 pins)
+export const KAREN_PIN_RANGE_BUTTON = "self-start h-8 px-3 rounded-lg border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 cursor-pointer transition-colors enabled:hover:bg-slate-100 enabled:active:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed";
 
 // The number box (Stitch look), on every screen and both tabs: beige, thin brown edge,
 // number + unit inside. The digits stay 16px, so iPhones don't zoom in.

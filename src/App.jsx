@@ -1,4 +1,4 @@
-import { useState, useRef, useSyncExternalStore } from "react";
+import { useState, useRef, useCallback, useSyncExternalStore } from "react";
 import SimulationScene from "./components/SimulationScene";
 import Charts from "./components/Charts";
 import Controls from "./components/Controls";
@@ -7,14 +7,15 @@ import PhysicsInput from "./components/PhysicsInput";
 import Tabs from "./components/Tabs";
 import FormulaPanel from "./components/FormulaPanel";
 import InstallButton from "./components/InstallButton";
+import TimePanel, { StopwatchIcon } from "./components/TimePanel";
 import { SERIES_COLORS } from "./styles/seriesColors";
-import { KAREN_ART, KAREN_BACKDROP, KAREN_SCENE_FIT, KAREN_BANNER, KAREN_PAGE, KAREN_RULER, KAREN_RULER_PHONE, KAREN_SCENE_PLACEHOLDER, KAREN_TAB, KAREN_TIME, KAREN_TIME_EDGE, KAREN_TOP_ROW, KAREN_INPUT, KAREN_CHARTS_STRIP, KAREN_GLOW } from "./styles/karenStyles";
+import { KAREN_ART, KAREN_BACKDROP, KAREN_SCENE_FIT, KAREN_BANNER, KAREN_PAGE, KAREN_RULER, KAREN_RULER_PHONE, KAREN_SCENE_PLACEHOLDER, KAREN_TAB, KAREN_TIME, KAREN_TIME_BUTTON, KAREN_TIME_EDGE, KAREN_TOP_ROW, KAREN_INPUT, KAREN_CHARTS_STRIP, KAREN_GLOW } from "./styles/karenStyles";
 import { useSimulationLoop } from "./hooks/useSimulationLoop";
 import { resolvePlaybackState } from "./engine/recordPlayback";
 import { calculatePhysicsStep, calculateDragStep } from "./engine/kinematics1d";
-import { compileFormula } from "./utils/evaluateFormula";
+import { compileFormula, evaluateNumber } from "./utils/evaluateFormula";
 import { calculateFormulaStep } from "./engine/formulaMotion";
-import { clockTime, markAtOrBefore, markAtOrAfter, formatTime } from "./utils/clock";
+import { clockTime, markAtOrBefore, markAtOrAfter, formatTime, nearestMark } from "./utils/clock";
 import { installMode, watchInstallMode, openInstallBox } from "./offline/installPrompt";
 
 const FRAME_STEP = 0.1; // seconds between the marks that Next/Previous frame go to
@@ -30,6 +31,8 @@ const QUANTITIES = [
 ];
 // The arrows are hidden at the start (and after Reset All)
 const NO_ARROWS = { velocity: false, acceleration: false };
+// The ⏱ panel's boxes are empty at the start (and after Reset All)
+const NO_TIME_TEXT = { stopAt: "", from: "", to: "" };
 
 // A recording that ends between 0.1 s marks (Record was left while it ran) is cut back to the
 // mark before its end: at most 0.09 s is dropped, so its end is a 1-decimal time too.
@@ -52,11 +55,17 @@ function App() {
   // Pause goes on to the next 0.1 s mark, and the loop stops there (null = no stop planned)
   const [stopAt, setStopAt] = useState(null);
   const start = () => {
-    setStopAt(null); // every start forgets an old stop
+    setStopAt(plannedStop()); // every start forgets an old stop, and plans the one from the ⏱ panel
     setPlaying(true);
   };
   // Pause: the loop goes on to the next 0.1 s mark (at most 0.09 s more) and stops there
   const pause = () => setStopAt(simulation.time);
+  // The ⏱ panel: Record stops at "Stop at"; Playback plays "From" to "To". The typed text is kept
+  // here, so it is still there after closing. Empty = no stop / the whole recording.
+  const [timePanelOpen, setTimePanelOpen] = useState(false);
+  const [timeText, setTimeText] = useState(NO_TIME_TEXT);
+  // One function that stays the same, so the panel doesn't add its "click outside" listener again on every frame
+  const closeTimePanel = useCallback(() => setTimePanelOpen(false), []);
   // Open tab: "intro" (big scene + sliders) or "charts". Both share the same data, like PhET.
   const [tab, setTab] = useState("intro");
   const isCharts = tab === "charts";
@@ -200,6 +209,7 @@ function App() {
     setSimulation(START_STATE);
     setPins([]);
     setArrows(NO_ARROWS);
+    setTimeText(NO_TIME_TEXT);
     setData({
       // A copy, not START_STATE itself: a new first point tells the charts
       // "new recording", so they forget the old zoom (see useChartZoom)
@@ -211,17 +221,38 @@ function App() {
   // How long the recording is, for the Reset popup text
   const recordedSeconds = data.recordedData.at(-1).time;
 
+  // A typed time on the nearest 0.1 s mark (null = empty or not a number): "2.96" → 3
+  const typedTime = (text) => {
+    const time = evaluateNumber(text);
+    return time === null ? null : nearestMark(time);
+  };
+  // Playback plays playFrom..playTo, inside the recording (empty = its start / its end).
+  // "To" not after "From": the whole recording plays, and the panel says why.
+  const typedFrom = typedTime(timeText.from);
+  const typedTo = typedTime(timeText.to);
+  const rangeError = typedFrom !== null && typedTo !== null && typedTo <= typedFrom ? "“To” must be later than “From”." : null;
+  const keepInside = (time) => Math.min(Math.max(time, 0), recordedSeconds);
+  const playFrom = rangeError ? 0 : keepInside(typedFrom ?? 0);
+  const playTo = rangeError ? recordedSeconds : keepInside(typedTo ?? recordedSeconds);
+
+  // Where Play stops on its own. Record: "Stop at", if it is still ahead (null = no stop). Playback: "To".
+  const plannedStop = () => {
+    if (!isRecording) return playTo;
+    const stop = typedTime(timeText.stopAt);
+    return stop !== null && stop > simulation.time ? stop : null;
+  };
+
   // Reset All only asks when there is a recording to lose
   const requestReset = () => (data.recordedData.length > 1 ? setConfirmingReset(true) : reset());
 
-  // Toggle play/pause. Play at the end of the recording (Playback) starts again from the beginning:
-  // without this, the first frame sees "end" and stops at once, so nothing seems to happen.
+  // Toggle play/pause. Play at the end of the range (Playback) starts again from "From" (empty: the
+  // beginning): without this, the first frame sees "end" and stops at once, so nothing seems to happen.
   const togglePlayPause = () => {
     if (playing) {
       pause();
       return;
     }
-    if (!isRecording && simulation.time >= recordedSeconds) setSimulation(data.recordedData[0]);
+    if (!isRecording && (simulation.time < playFrom || simulation.time >= playTo)) handleSeek(playFrom);
     start();
   };
 
@@ -263,6 +294,12 @@ function App() {
   };
   // There is some pin that we are not standing on
   const canGoToPin = pins.some((p) => p !== pinAtNow);
+
+  // A → B in the ⏱ panel: From and To become the two pin times (the earlier one first)
+  const rangeFromPins = () => {
+    const [first, last] = pins.map((p) => p.time).sort((a, b) => a - b);
+    setTimeText((prev) => ({ ...prev, from: formatTime(first), to: formatTime(last) }));
+  };
 
   // Jump to a time in the recording (chart drag, frame buttons, pins). clockTime puts it
   // on a whole clock step, so it lands on a recorded point (3.0500000000000003 → 3.05).
@@ -451,6 +488,18 @@ function App() {
               {isRecording ? "Recording" : "Playing back"}
             </span>
           )}
+          {/* The ⏱ button: opens the panel for "Stop at" (Record) and "From / To" (Playback) */}
+          <button
+            type="button"
+            onClick={() => setTimePanelOpen((open) => !open)}
+            aria-expanded={timePanelOpen}
+            aria-controls="time-panel"
+            aria-label="Stop time and play range"
+            title="Stop time and play range"
+            className={`${KAREN_TIME_BUTTON} ${isRecording ? KAREN_TIME_EDGE.record : KAREN_TIME_EDGE.playback}`}
+          >
+            <StopwatchIcon />
+          </button>
           <div className={`${KAREN_TIME} ${isRecording ? KAREN_TIME_EDGE.record : KAREN_TIME_EDGE.playback}`}>
             {playing && <span className="hidden max-lg:flex mr-1.5">{statusDot}</span>}
             {/* Playing: cut to the 0.1 s mark ("3.0" only once 3.0 s is reached). Stopped: on a mark,
@@ -458,6 +507,20 @@ function App() {
             {formatTime(playing ? markAtOrBefore(simulation.time) : simulation.time)} s
           </div>
         </div>
+
+        {/* The ⏱ panel, just under the time box */}
+        {timePanelOpen && (
+          <TimePanel
+            isRecording={isRecording}
+            text={timeText}
+            error={isRecording ? null : rangeError}
+            locked={playing}
+            canUsePins={pins.length === 2}
+            onTextChange={(key, value) => setTimeText((prev) => ({ ...prev, [key]: value }))}
+            onUsePins={rangeFromPins}
+            onClose={closeTimePanel}
+          />
+        )}
         </div>
       </div>
 
