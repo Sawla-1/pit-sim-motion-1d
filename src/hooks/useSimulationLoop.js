@@ -1,6 +1,10 @@
 import { useRef, useEffect } from "react";
 import { CLOCK_STEP, clockTime, markAtOrBefore } from "../utils/clock";
 
+// A recording stops by itself at 5 min, so recordedData can't grow without end.
+// App uses it too (the ⏱ panel's "Stop at" can't go past it).
+export const MAX_RECORD_TIME = 300; // seconds
+
 // stopAt = stop on the first 0.1 s mark at or after this time (null = don't stop). The loop
 // checks this with its own time, which can be a step or two ahead of what React has drawn.
 export function useSimulationLoop({
@@ -50,7 +54,6 @@ export function useSimulationLoop({
   useEffect(() => {
     let raf;
     const MAX_FRAME_TIME = 0.1; // seconds; caps the time from a stalled frame
-    const MAX_RECORD_TIME = 300; // seconds (5 min); auto-pause so recordedData can't grow unbounded
     const stopsHere = (time) => stopAt !== null && time >= stopAt && time === markAtOrBefore(time);
 
     function loop(now) {

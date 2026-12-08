@@ -19,6 +19,8 @@ const FUNCTIONS = {
   ln: Math.log,
 };
 const CONSTANTS = { pi: Math.PI, e: Math.E };
+// The maths symbols (formulas and number boxes)
+const SYMBOLS = "+-*/^()";
 // The words a formula may use (the Formula panel)
 const FORMULA_WORDS = ["t", ...Object.keys(CONSTANTS), ...Object.keys(FUNCTIONS)];
 
@@ -41,7 +43,7 @@ function tokenize(text, words) {
         throw new FormulaError(`I do not know "${piece}". You can use: ${words.join(", ")}.`);
       }
       tokens.push({ type: "word", value: name });
-    } else if ("+-*/^()".includes(piece)) {
+    } else if (SYMBOLS.includes(piece)) {
       tokens.push({ type: "symbol", value: piece });
     } else {
       throw new FormulaError(`I do not know the symbol "${piece}".`);
@@ -160,7 +162,7 @@ export function compileFormula(text, words = FORMULA_WORDS) {
 }
 
 /**
- * Reads plain maths typed in a number box, like "1+2" or "pi/2".
+ * Reads plain maths typed in a number box, like "1+2" or "(3)*2" (no words, so no "pi").
  * Returns the number, or null if it cannot be read.
  */
 export function evaluateNumber(text) {
@@ -173,3 +175,7 @@ export function evaluateNumber(text) {
     return null; // text too long or too deep to read: refuse it
   }
 }
+
+// Can this text become a number? Only digits, ".", spaces and the maths symbols (no letters):
+// isNumberText("1+2.5") → true   isNumberText("2s") → false. A number box drops any other key.
+export const isNumberText = (text) => [...text].every((c) => /[\d.\s]/.test(c) || SYMBOLS.includes(c));

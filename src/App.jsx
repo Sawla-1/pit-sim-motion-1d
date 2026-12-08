@@ -7,14 +7,15 @@ import PhysicsInput from "./components/PhysicsInput";
 import Tabs from "./components/Tabs";
 import FormulaPanel from "./components/FormulaPanel";
 import InstallButton from "./components/InstallButton";
+import TimePanel, { StopwatchIcon } from "./components/TimePanel";
 import { SERIES_COLORS } from "./styles/seriesColors";
-import { KAREN_ART, KAREN_BACKDROP, KAREN_SCENE_FIT, KAREN_BANNER, KAREN_PAGE, KAREN_RULER, KAREN_RULER_PHONE, KAREN_SCENE_PLACEHOLDER, KAREN_TAB, KAREN_TIME, KAREN_TIME_EDGE, KAREN_TOP_ROW, KAREN_INPUT, KAREN_CHARTS_STRIP, KAREN_GLOW } from "./styles/karenStyles";
-import { useSimulationLoop } from "./hooks/useSimulationLoop";
+import { KAREN_ART, KAREN_BACKDROP, KAREN_SCENE_FIT, KAREN_BANNER, KAREN_PAGE, KAREN_RULER, KAREN_RULER_PHONE, KAREN_SCENE_PLACEHOLDER, KAREN_TAB, KAREN_TIME, KAREN_TIME_BUTTON, KAREN_TIME_EDGE, KAREN_TOP_ROW, KAREN_INPUT, KAREN_CHARTS_STRIP, KAREN_GLOW } from "./styles/karenStyles";
+import { useSimulationLoop, MAX_RECORD_TIME } from "./hooks/useSimulationLoop";
 import { resolvePlaybackState } from "./engine/recordPlayback";
 import { calculatePhysicsStep, calculateDragStep } from "./engine/kinematics1d";
-import { compileFormula } from "./utils/evaluateFormula";
+import { compileFormula, evaluateNumber } from "./utils/evaluateFormula";
 import { calculateFormulaStep } from "./engine/formulaMotion";
-import { clockTime, markAtOrBefore, markAtOrAfter, formatTime } from "./utils/clock";
+import { clockTime, markAtOrBefore, markAtOrAfter, formatTime, nearestMark } from "./utils/clock";
 import { installMode, watchInstallMode, openInstallBox } from "./offline/installPrompt";
 
 const FRAME_STEP = 0.1; // seconds between the marks that Next/Previous frame go to
@@ -30,6 +31,8 @@ const QUANTITIES = [
 ];
 // The arrows are hidden at the start (and after Reset All)
 const NO_ARROWS = { velocity: false, acceleration: false };
+// The ⏱ panel's boxes are empty at the start (and after Reset All)
+const NO_TIME_TEXT = { stopAt: "", from: "", to: "" };
 
 // A recording that ends between 0.1 s marks (Record was left while it ran) is cut back to the
 // mark before its end: at most 0.09 s is dropped, so its end is a 1-decimal time too.
@@ -52,11 +55,18 @@ function App() {
   // Pause goes on to the next 0.1 s mark, and the loop stops there (null = no stop planned)
   const [stopAt, setStopAt] = useState(null);
   const start = () => {
-    setStopAt(null); // every start forgets an old stop
+    setStopAt(plannedStop()); // every start forgets an old stop, and plans the one from the ⏱ panel
     setPlaying(true);
   };
   // Pause: the loop goes on to the next 0.1 s mark (at most 0.09 s more) and stops there
   const pause = () => setStopAt(simulation.time);
+  // The ⏱ panel: Record stops at "Stop at"; Playback plays "From" to "To". Empty = no stop / the
+  // whole recording. Two copies: what the boxes show (while typing too), and the last good times,
+  // kept by Enter or a click outside. Play uses only the good ones.
+  const [timePanelOpen, setTimePanelOpen] = useState(false);
+  const [timeText, setTimeText] = useState(NO_TIME_TEXT);
+  const [savedTimes, setSavedTimes] = useState(NO_TIME_TEXT);
+  const [timeError, setTimeError] = useState(null); // the red message after a bad time
   // Open tab: "intro" (big scene + sliders) or "charts". Both share the same data, like PhET.
   const [tab, setTab] = useState("intro");
   const isCharts = tab === "charts";
@@ -200,6 +210,9 @@ function App() {
     setSimulation(START_STATE);
     setPins([]);
     setArrows(NO_ARROWS);
+    setTimeText(NO_TIME_TEXT);
+    setSavedTimes(NO_TIME_TEXT);
+    setTimeError(null);
     setData({
       // A copy, not START_STATE itself: a new first point tells the charts
       // "new recording", so they forget the old zoom (see useChartZoom)
@@ -211,17 +224,118 @@ function App() {
   // How long the recording is, for the Reset popup text
   const recordedSeconds = data.recordedData.at(-1).time;
 
+  // A typed time on the nearest 0.1 s mark (null = empty or not a number): "2.96" → 3
+  const typedTime = (text) => {
+    const time = evaluateNumber(text);
+    return time === null ? null : nearestMark(time);
+  };
+  // What is wrong with the typed times (null = all good). Empty = no stop / the whole recording.
+  const checkTimes = ({ stopAt, from, to }) => {
+    const notNumber = (text) => text.trim() !== "" && evaluateNumber(text) === null;
+    if (isRecording) {
+      if (notNumber(stopAt)) return "Type a time in seconds, like 2.5.";
+      const stop = typedTime(stopAt);
+      if (stop === null) return null;
+      if (stop > MAX_RECORD_TIME) return `The longest recording is ${MAX_RECORD_TIME} s (${MAX_RECORD_TIME / 60} min).`;
+      return stop <= simulation.time ? `${formatTime(stop)} s has already passed (now ${formatTime(simulation.time)} s).` : null;
+    }
+    if (notNumber(from) || notNumber(to)) return "Type a time in seconds, like 2.5.";
+    const start = typedTime(from);
+    const end = typedTime(to);
+    if ([start, end].some((t) => t !== null && (t < 0 || t > recordedSeconds))) return `Pick a time from 0 to ${formatTime(recordedSeconds)} s.`;
+    return start !== null && end !== null && end <= start ? "“To” must be later than “From”." : null;
+  };
+  // Enter, a click outside, or ⏱: good times are kept and the panel closes. A bad time: a red
+  // message, the boxes go back to the last good times, and the panel stays open.
+  // Nothing typed: it just closes (no check, so an old time is not judged again).
+  // Playback: "To" past the end means "to the end", so the box then shows the end time.
+  const confirmTimes = () => {
+    const typed = !isRecording && typedTime(timeText.to) > recordedSeconds ? { ...timeText, to: formatTime(recordedSeconds) } : timeText;
+    const changed = Object.keys(typed).some((key) => typed[key] !== savedTimes[key]);
+    const error = changed ? checkTimes(typed) : null;
+    if (error) {
+      setTimeText(savedTimes);
+      setTimeError(error);
+      return;
+    }
+    setTimeText(typed);
+    setSavedTimes(typed);
+    setTimeError(null);
+    setTimePanelOpen(false);
+  };
+  // Esc or ✕: close, and drop what was typed
+  const cancelTimes = () => {
+    setTimeText(savedTimes);
+    setTimeError(null);
+    setTimePanelOpen(false);
+  };
+
+  // − / + and ↑ ↓ in the ⏱ panel: one 0.1 s mark at a time, never to a bad time. Each box has
+  // its own edges (low, high), and an empty box starts from what empty means:
+  // "Stop at": after now, up to the 5 min limit (empty = now).
+  // "From": 0 up to just before "To" (empty = 0). "To": just after "From" up to the end (empty = the end).
+  const TIME_STEP = 0.1;
+  const stepRange = (text, key) => {
+    const from = typedTime(text.from) ?? 0;
+    const to = typedTime(text.to) ?? recordedSeconds;
+    return {
+      stopAt: { value: typedTime(text.stopAt) ?? simulation.time, low: nearestMark(markAtOrBefore(simulation.time) + TIME_STEP), high: MAX_RECORD_TIME },
+      from: { value: from, low: 0, high: nearestMark(Math.min(to, recordedSeconds) - TIME_STEP) },
+      to: { value: to, low: nearestMark(from + TIME_STEP), high: recordedSeconds },
+    }[key];
+  };
+  // Can this box go one step down (-1) or up (+1)? No: the button is grey.
+  const canStep = (key, direction) => {
+    const { value, low, high } = stepRange(timeText, key);
+    return direction < 0 ? value > low : value < high;
+  };
+  // From the newest text (prev), so a held button that steps many times in a row counts every step
+  const stepTime = (key, direction) => {
+    setTimeText((prev) => {
+      const { value, low, high } = stepRange(prev, key);
+      const next = Math.min(Math.max(nearestMark(value + direction * TIME_STEP), low), high);
+      return { ...prev, [key]: formatTime(next) };
+    });
+    setTimeError(null);
+  };
+
+  // Playback plays playFrom..playTo, inside the recording (empty = its start / its end).
+  // Saved times are always good; keepInside is only for a shorter recording after Clear Data.
+  const keepInside = (time) => Math.min(Math.max(time, 0), recordedSeconds);
+  const playFrom = keepInside(typedTime(savedTimes.from) ?? 0);
+  const playTo = keepInside(typedTime(savedTimes.to) ?? recordedSeconds);
+  const savedStop = typedTime(savedTimes.stopAt);
+
+  // The recording stopped on its "Stop at" time: that stop is done, so the box empties
+  // (Play then records on, until a new time is typed). Same pattern as useChartZoom: React allows
+  // changing state during render when it is checked against the last value.
+  const [wasPlaying, setWasPlaying] = useState(playing);
+  if (wasPlaying !== playing) {
+    setWasPlaying(playing);
+    if (!playing && isRecording && savedStop === simulation.time) {
+      const noStop = (prev) => ({ ...prev, stopAt: "" });
+      setTimeText(noStop);
+      setSavedTimes(noStop);
+    }
+  }
+
+  // Where Play stops on its own. Record: "Stop at", if it is still ahead (null = no stop). Playback: "To".
+  const plannedStop = () => {
+    if (!isRecording) return playTo;
+    return savedStop !== null && savedStop > simulation.time ? savedStop : null;
+  };
+
   // Reset All only asks when there is a recording to lose
   const requestReset = () => (data.recordedData.length > 1 ? setConfirmingReset(true) : reset());
 
-  // Toggle play/pause. Play at the end of the recording (Playback) starts again from the beginning:
-  // without this, the first frame sees "end" and stops at once, so nothing seems to happen.
+  // Toggle play/pause. Play at the end of the range (Playback) starts again from "From" (empty: the
+  // beginning): without this, the first frame sees "end" and stops at once, so nothing seems to happen.
   const togglePlayPause = () => {
     if (playing) {
       pause();
       return;
     }
-    if (!isRecording && simulation.time >= recordedSeconds) setSimulation(data.recordedData[0]);
+    if (!isRecording && (simulation.time < playFrom || simulation.time >= playTo)) handleSeek(playFrom);
     start();
   };
 
@@ -263,6 +377,14 @@ function App() {
   };
   // There is some pin that we are not standing on
   const canGoToPin = pins.some((p) => p !== pinAtNow);
+
+  // A → B in the ⏱ panel: From and To become the two pin times (the earlier one first).
+  // Like typing: Enter or a click outside keeps them.
+  const rangeFromPins = () => {
+    const [first, last] = pins.map((p) => p.time).sort((a, b) => a - b);
+    setTimeText((prev) => ({ ...prev, from: formatTime(first), to: formatTime(last) }));
+    setTimeError(null);
+  };
 
   // Jump to a time in the recording (chart drag, frame buttons, pins). clockTime puts it
   // on a whole clock step, so it lands on a recorded point (3.0500000000000003 → 3.05).
@@ -451,6 +573,18 @@ function App() {
               {isRecording ? "Recording" : "Playing back"}
             </span>
           )}
+          {/* The ⏱ button: opens the panel for "Stop at" (Record) and "From / To" (Playback) */}
+          <button
+            type="button"
+            onClick={() => (timePanelOpen ? confirmTimes() : setTimePanelOpen(true))}
+            aria-expanded={timePanelOpen}
+            aria-controls="time-panel"
+            aria-label="Stop time and play range"
+            title="Stop time and play range"
+            className={`${KAREN_TIME_BUTTON} ${isRecording ? KAREN_TIME_EDGE.record : KAREN_TIME_EDGE.playback}`}
+          >
+            <StopwatchIcon />
+          </button>
           <div className={`${KAREN_TIME} ${isRecording ? KAREN_TIME_EDGE.record : KAREN_TIME_EDGE.playback}`}>
             {playing && <span className="hidden max-lg:flex mr-1.5">{statusDot}</span>}
             {/* Playing: cut to the 0.1 s mark ("3.0" only once 3.0 s is reached). Stopped: on a mark,
@@ -458,6 +592,26 @@ function App() {
             {formatTime(playing ? markAtOrBefore(simulation.time) : simulation.time)} s
           </div>
         </div>
+
+        {/* The ⏱ panel, just under the time box */}
+        {timePanelOpen && (
+          <TimePanel
+            isRecording={isRecording}
+            text={timeText}
+            error={timeError}
+            locked={playing}
+            canUsePins={pins.length === 2}
+            onTextChange={(key, value) => {
+              setTimeText((prev) => ({ ...prev, [key]: value }));
+              setTimeError(null);
+            }}
+            onUsePins={rangeFromPins}
+            canStep={canStep}
+            onStep={stepTime}
+            onConfirm={confirmTimes}
+            onCancel={cancelTimes}
+          />
+        )}
         </div>
       </div>
 
