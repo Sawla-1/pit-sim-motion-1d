@@ -77,32 +77,21 @@ export function decimateMinMax(points, xMin, xMax, pixelWidth) {
   return result;
 }
 
-// The data point closest to the pointer, if it is within `radius` pixels.
-// `scales` = { toX, toY, fromX } (value → pixel, and pixel → value for x).
-// Returns the point ({ x, y } in data units) or null.
-export function findNearestPoint(points, scales, pixelX, pixelY, radius) {
-  const { toX, toY, fromX } = scales;
-  // Start at the first point at or right of the pointer (none: past the end, look left only)
-  const pointerX = fromX(pixelX);
-  const found = points.findIndex((p) => p.x >= pointerX);
-  const start = found === -1 ? points.length : found;
-  let best = null;
-  let bestDistance = radius * radius;
+// x rounded to the smallest of `steps` that is at least one pixel wide, so the mouse
+// can reach every value. roundToPixelStep(4.987, 0.0125, [0.01, 0.1, 1]) → 5
+export function roundToPixelStep(x, xPerPixel, steps) {
+  const step = steps.find((s) => s >= xPerPixel) ?? steps.at(-1);
+  return Number((Math.round(x / step) * step).toFixed(10)); // hides 2.9000000000000004
+}
 
-  const look = (i) => {
-    const dx = toX(points[i].x) - pixelX;
-    const dy = toY(points[i].y) - pixelY;
-    const distance = dx * dx + dy * dy;
-    if (distance <= bestDistance) {
-      best = points[i];
-      bestDistance = distance;
-    }
-    return Math.abs(dx) <= radius; // false = too far sideways, stop looking
-  };
-
-  for (let i = start; i < points.length && look(i); i++); // to the right
-  for (let i = start - 1; i >= 0 && look(i); i--); // to the left
-  return best;
+// The point whose x is closest to `x` (points sorted by x). null = no points.
+// pointNearX([{ x: 0 }, { x: 0.01 }], 0.008) → { x: 0.01 }
+export function pointNearX(points, x) {
+  const after = points.findIndex((p) => p.x >= x);
+  if (after === -1) return points.at(-1) ?? null; // past the end: the last point
+  if (after === 0) return points[0];
+  const before = points[after - 1];
+  return x - before.x < points[after].x - x ? before : points[after];
 }
 
 // Points → the text an SVG <path d="..."> needs, in TENTHS of a pixel.

@@ -14,11 +14,10 @@ import { resolvePlaybackState } from "./engine/recordPlayback";
 import { calculatePhysicsStep, calculateDragStep } from "./engine/kinematics1d";
 import { compileFormula } from "./utils/evaluateFormula";
 import { calculateFormulaStep } from "./engine/formulaMotion";
-import { formatNumber } from "./utils/formatNumber";
+import { clockTime, markAtOrBefore, markAtOrAfter, formatTime } from "./utils/clock";
 import { installMode, watchInstallMode, openInstallBox } from "./offline/installPrompt";
 
-const FRAME_STEP = 0.1; // seconds moved by one Next/Previous frame click
-const PIN_TOLERANCE = 0.05; // seconds: "same time" for Unpin (half a frame step)
+const FRAME_STEP = 0.1; // seconds between the marks that Next/Previous frame go to
 const FORMULA_TOOK_OVER = "Formula stopped. You took control.";
 // Where everything starts: standing still at 0 (meters, m/s, m/s², seconds)
 const START_STATE = { position: 0, velocity: 0, acceleration: 0, time: 0 };
@@ -32,6 +31,15 @@ const QUANTITIES = [
 // The arrows are hidden at the start (and after Reset All)
 const NO_ARROWS = { velocity: false, acceleration: false };
 
+// A recording that ends between 0.1 s marks (Record was left while it ran) is cut back to the
+// mark before its end: at most 0.09 s is dropped, so its end is a 1-decimal time too.
+// Already on a mark, or shorter than 0.1 s: kept as it is.
+function endOnMark(points) {
+  const end = markAtOrBefore(points.at(-1).time);
+  if (end === points.at(-1).time || end === 0) return points;
+  return points.filter((p) => p.time <= end);
+}
+
 function App() {
   // ============================================================================
   // STATE MANAGEMENT
@@ -41,6 +49,14 @@ function App() {
   const [simulation, setSimulation] = useState(START_STATE);
 
   const [playing, setPlaying] = useState(false);
+  // Pause goes on to the next 0.1 s mark, and the loop stops there (null = no stop planned)
+  const [stopAt, setStopAt] = useState(null);
+  const start = () => {
+    setStopAt(null); // every start forgets an old stop
+    setPlaying(true);
+  };
+  // Pause: the loop goes on to the next 0.1 s mark (at most 0.09 s more) and stops there
+  const pause = () => setStopAt(simulation.time);
   // Open tab: "intro" (big scene + sliders) or "charts". Both share the same data, like PhET.
   const [tab, setTab] = useState("intro");
   const isCharts = tab === "charts";
@@ -115,25 +131,26 @@ function App() {
       return;
     }
     if (!Number.isFinite(compiled.evaluate(simulation.time))) {
-      setFormulaError(`This formula gives no number at t = ${formatNumber(simulation.time, 1)} s.`);
+      setFormulaError(`This formula gives no number at t = ${formatTime(simulation.time)} s.`);
       return;
     }
     setFormulaError(null);
     setFormulaNotice(null);
     setActiveFormula({ text: formulaText.trim(), evaluate: compiled.evaluate });
-    setPlaying(true);
+    start();
   };
 
-  // Stop: the formula ends and the simulation pauses where it is (the recording stays)
+  // Stop: the formula ends now, and the simulation pauses on the next 0.1 s mark (he coasts
+  // there with plain physics, at most 0.09 s). The recording stays.
   const handleFormulaStop = () => {
     stopFormula("Formula stopped.");
-    setPlaying(false);
+    if (playing) pause();
   };
 
   // One frame of formula motion. null = the formula gave no number, so it stops.
   const onFormulaStep = (sim, frameTime) => {
     const next = calculateFormulaStep(activeFormula.evaluate, sim, frameTime);
-    if (!next) stopFormula(`Formula stopped: it gave no number at t = ${formatNumber(sim.time, 1)} s.`);
+    if (!next) stopFormula(`Formula stopped: it gave no number at t = ${formatTime(sim.time)} s.`);
     return next;
   };
 
@@ -145,16 +162,17 @@ function App() {
     return calculatePhysicsStep(sim, frameTime);
   };
 
-  // One frame of Playback: move time on a little, and look up that moment
-  const onPlaybackStep = (sim, dat, frameTime) => resolvePlaybackState(dat.recordedData, sim.time + frameTime);
+  // One clock step of Playback: look up the recorded state at this time (the loop gives the time)
+  const onPlaybackStep = (dat, time) => resolvePlaybackState(dat.recordedData, time);
 
   // Pinned snapshots { name, time, position, velocity, acceleration }: [] / [A] / [A, B]
   const [pins, setPins] = useState([]);
-  const pinAtNow = pins.find((p) => Math.abs(p.time - simulation.time) < PIN_TOLERANCE);
+  const pinAtNow = pins.find((p) => p.time === simulation.time); // times are exact (whole clock steps)
   const isPinned = pinAtNow !== undefined;
 
   useSimulationLoop({
     playing,
+    stopAt,
     simulation,
     data,
     setSimulation,
@@ -199,18 +217,23 @@ function App() {
   // Toggle play/pause. Play at the end of the recording (Playback) starts again from the beginning:
   // without this, the first frame sees "end" and stops at once, so nothing seems to happen.
   const togglePlayPause = () => {
-    if (!playing && !isRecording && simulation.time >= recordedSeconds) setSimulation(data.recordedData[0]);
-    setPlaying((p) => !p);
+    if (playing) {
+      pause();
+      return;
+    }
+    if (!isRecording && simulation.time >= recordedSeconds) setSimulation(data.recordedData[0]);
+    start();
   };
 
   // Switch between Record and Playback modes
   const switchMode = (mode) => {
     stopAll();
     setModeSwitches((n) => n + 1);
-    setData((prev) => ({ ...prev, selectedMode: mode }));
+    // The recording ends on a 0.1 s mark, like every other stop (see endOnMark)
+    setData((prev) => ({ recordedData: endOnMark(prev.recordedData), selectedMode: mode }));
     if (mode === "playback") setPlaybackTried(true);
     // Playback starts at the first recorded point. Record continues from the last.
-    const points = data.recordedData;
+    const points = endOnMark(data.recordedData);
     setSimulation(mode === "playback" ? points[0] : points.at(-1));
   };
 
@@ -241,9 +264,10 @@ function App() {
   // There is some pin that we are not standing on
   const canGoToPin = pins.some((p) => p !== pinAtNow);
 
-  // Jump to a time in the recording (chart drag, frame buttons, pins)
+  // Jump to a time in the recording (chart drag, frame buttons, pins). clockTime puts it
+  // on a whole clock step, so it lands on a recorded point (3.0500000000000003 → 3.05).
   const handleSeek = (newTime) => {
-    setSimulation(resolvePlaybackState(data.recordedData, newTime).simulation);
+    setSimulation(resolvePlaybackState(data.recordedData, clockTime(newTime)).simulation);
   };
 
   // Dragging on a chart: remember it (the hint goes away), then move the time
@@ -252,9 +276,10 @@ function App() {
     handleSeek(newTime);
   };
 
-  // Step playback one frame forward / back (clamped so time never goes below 0)
-  const handleNextFrame = () => handleSeek(simulation.time + FRAME_STEP);
-  const handlePrevFrame = () => handleSeek(Math.max(0, simulation.time - FRAME_STEP));
+  // Next / Previous frame: to the next / previous 0.1 s mark (2.95 → 3.0 → 3.1, and 2.95 → 2.9).
+  // Never below 0.
+  const handleNextFrame = () => handleSeek(markAtOrBefore(simulation.time) + FRAME_STEP);
+  const handlePrevFrame = () => handleSeek(Math.max(0, markAtOrAfter(simulation.time) - FRAME_STEP));
 
   // Handler for simulation parameter changes
   const handleSimulationChange = (changes) => {
@@ -273,7 +298,7 @@ function App() {
     if (activeFormula) stopFormula(FORMULA_TOOK_OVER);
     // A new note (an old let-go must not stop this drag). Until the mouse moves, he stays where he is.
     drag.current = { mouseX: simulation.position, photos: [], released: false };
-    setPlaying(true);
+    start();
   };
 
   // Called on every mouse move while dragging. Only remember where the mouse is;
@@ -289,7 +314,7 @@ function App() {
       d.released = true; // the loop stops him in its next frame
       return;
     }
-    // Paused (e.g. the 10-minute limit): the loop isn't running, so end the drag here
+    // Paused (e.g. the 5-minute limit): the loop isn't running, so end the drag here
     drag.current = null;
     if (d) setSimulation((prev) => ({ ...prev, velocity: 0, acceleration: 0 }));
   };
@@ -428,7 +453,9 @@ function App() {
           )}
           <div className={`${KAREN_TIME} ${isRecording ? KAREN_TIME_EDGE.record : KAREN_TIME_EDGE.playback}`}>
             {playing && <span className="hidden max-lg:flex mr-1.5">{statusDot}</span>}
-            {formatNumber(simulation.time, 1)} s
+            {/* Playing: cut to the 0.1 s mark ("3.0" only once 3.0 s is reached). Stopped: on a mark,
+                so 1 decimal too (a stop between marks, which is rare, shows 2: see formatTime) */}
+            {formatTime(playing ? markAtOrBefore(simulation.time) : simulation.time)} s
           </div>
         </div>
         </div>
@@ -507,7 +534,7 @@ function App() {
           title="Reset all settings?"
           message={
             <>
-              Your {formatNumber(recordedSeconds, 1)} s recording will be deleted.
+              Your {formatTime(recordedSeconds)} s recording will be deleted.
               <span className="block font-semibold text-rose-700">This cannot be undone.</span>
             </>
           }
