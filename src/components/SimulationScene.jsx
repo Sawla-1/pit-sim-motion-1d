@@ -54,8 +54,10 @@ const MOVING_THRESHOLD = 0.1; // m/s; at or below this he stands
 const ARROW_LENGTH = 0.8;
 const ARROW_LINE = 0.3; // how thick the line is
 const ARROW_TIP = 0.6; // how long and how wide the tip is
-const ARROW_SEE_THROUGH = 0.75; // fill opacity: 1 = solid
-const ARROW_OUTLINE = "#1f2937"; // thin dark edge, the same dark as the pins
+const ARROW_SEE_THROUGH = 0.25; // fill opacity: 1 = solid (light, so the man and the ruler show through)
+const ARROW_EDGE_GAP = 2; // px kept free between the tip and the edge, so the outline shows
+const ARROW_OUTLINE_PX = 2; // the outline is in the arrow's own color, so with the light fill the
+// arrow still has its chart color (red velocity, green acceleration)
 const ARROW_MIN_PX = 30; // the shortest arrow on screen (pixels), so a small value still shows its way
 const ARROW_ZERO = 0.005; // below this the number box shows 0 (2 decimals), so there is no arrow
 
@@ -276,7 +278,9 @@ function SimulationScene({ position, velocity, acceleration, arrows, pins = [], 
     const direction = Math.sign(value);
     const startX = toWorldX(position);
     const length = Math.max(Math.abs(value) * ARROW_LENGTH, ARROW_MIN_PX / view.zoom); // world units
-    const tipX = startX + direction * length;
+    // The tip never goes past the edge you can see (on Intro the bamboo covers `side` px at each end)
+    const edgeX = (size.width / 2 - size.side - ARROW_EDGE_GAP) / view.zoom; // world units from the middle
+    const tipX = Math.max(-edgeX, Math.min(edgeX, startX + direction * length));
     const thick = compact ? RULER_SCALE_BIG : 1; // the phone look: 2 times thicker, like the ruler
     const tip = Math.min(ARROW_TIP * thick, Math.abs(tipX - startX) / 2); // the tip is as wide as it is long
     const neckX = tipX - direction * tip; // where the line meets the tip
@@ -292,8 +296,8 @@ function SimulationScene({ position, velocity, acceleration, arrows, pins = [], 
         points={corners.map(([x, cornerY]) => `${view.toX(x)},${view.toY(cornerY)}`).join(" ")}
         fill={color}
         fillOpacity={ARROW_SEE_THROUGH}
-        stroke={ARROW_OUTLINE}
-        strokeWidth={1}
+        stroke={color}
+        strokeWidth={ARROW_OUTLINE_PX}
         strokeLinejoin="round"
       />
     );
