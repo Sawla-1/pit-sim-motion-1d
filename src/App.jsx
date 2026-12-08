@@ -10,7 +10,7 @@ import InstallButton from "./components/InstallButton";
 import TimePanel, { StopwatchIcon } from "./components/TimePanel";
 import { SERIES_COLORS } from "./styles/seriesColors";
 import { KAREN_ART, KAREN_BACKDROP, KAREN_SCENE_FIT, KAREN_BANNER, KAREN_PAGE, KAREN_RULER, KAREN_RULER_PHONE, KAREN_SCENE_PLACEHOLDER, KAREN_TAB, KAREN_TIME, KAREN_TIME_BUTTON, KAREN_TIME_EDGE, KAREN_TOP_ROW, KAREN_INPUT, KAREN_CHARTS_STRIP, KAREN_GLOW } from "./styles/karenStyles";
-import { useSimulationLoop } from "./hooks/useSimulationLoop";
+import { useSimulationLoop, MAX_RECORD_TIME } from "./hooks/useSimulationLoop";
 import { resolvePlaybackState } from "./engine/recordPlayback";
 import { calculatePhysicsStep, calculateDragStep } from "./engine/kinematics1d";
 import { compileFormula, evaluateNumber } from "./utils/evaluateFormula";
@@ -235,9 +235,9 @@ function App() {
     if (isRecording) {
       if (notNumber(stopAt)) return "Type a time in seconds, like 2.5.";
       const stop = typedTime(stopAt);
-      return stop !== null && stop <= simulation.time
-        ? `${formatTime(stop)} s has already passed (now ${formatTime(simulation.time)} s).`
-        : null;
+      if (stop === null) return null;
+      if (stop > MAX_RECORD_TIME) return `The longest recording is ${MAX_RECORD_TIME} s (${MAX_RECORD_TIME / 60} min).`;
+      return stop <= simulation.time ? `${formatTime(stop)} s has already passed (now ${formatTime(simulation.time)} s).` : null;
     }
     if (notNumber(from) || notNumber(to)) return "Type a time in seconds, like 2.5.";
     const start = typedTime(from);
@@ -248,15 +248,18 @@ function App() {
   // Enter, a click outside, or ⏱: good times are kept and the panel closes. A bad time: a red
   // message, the boxes go back to the last good times, and the panel stays open.
   // Nothing typed: it just closes (no check, so an old time is not judged again).
+  // Playback: "To" past the end means "to the end", so the box then shows the end time.
   const confirmTimes = () => {
-    const changed = Object.keys(timeText).some((key) => timeText[key] !== savedTimes[key]);
-    const error = changed ? checkTimes(timeText) : null;
+    const typed = !isRecording && typedTime(timeText.to) > recordedSeconds ? { ...timeText, to: formatTime(recordedSeconds) } : timeText;
+    const changed = Object.keys(typed).some((key) => typed[key] !== savedTimes[key]);
+    const error = changed ? checkTimes(typed) : null;
     if (error) {
       setTimeText(savedTimes);
       setTimeError(error);
       return;
     }
-    setSavedTimes(timeText);
+    setTimeText(typed);
+    setSavedTimes(typed);
     setTimeError(null);
     setTimePanelOpen(false);
   };
@@ -265,6 +268,35 @@ function App() {
     setTimeText(savedTimes);
     setTimeError(null);
     setTimePanelOpen(false);
+  };
+
+  // − / + and ↑ ↓ in the ⏱ panel: one 0.1 s mark at a time, never to a bad time. Each box has
+  // its own edges (low, high), and an empty box starts from what empty means:
+  // "Stop at": after now, up to the 5 min limit (empty = now).
+  // "From": 0 up to just before "To" (empty = 0). "To": just after "From" up to the end (empty = the end).
+  const TIME_STEP = 0.1;
+  const stepRange = (text, key) => {
+    const from = typedTime(text.from) ?? 0;
+    const to = typedTime(text.to) ?? recordedSeconds;
+    return {
+      stopAt: { value: typedTime(text.stopAt) ?? simulation.time, low: nearestMark(markAtOrBefore(simulation.time) + TIME_STEP), high: MAX_RECORD_TIME },
+      from: { value: from, low: 0, high: nearestMark(Math.min(to, recordedSeconds) - TIME_STEP) },
+      to: { value: to, low: nearestMark(from + TIME_STEP), high: recordedSeconds },
+    }[key];
+  };
+  // Can this box go one step down (-1) or up (+1)? No: the button is grey.
+  const canStep = (key, direction) => {
+    const { value, low, high } = stepRange(timeText, key);
+    return direction < 0 ? value > low : value < high;
+  };
+  // From the newest text (prev), so a held button that steps many times in a row counts every step
+  const stepTime = (key, direction) => {
+    setTimeText((prev) => {
+      const { value, low, high } = stepRange(prev, key);
+      const next = Math.min(Math.max(nearestMark(value + direction * TIME_STEP), low), high);
+      return { ...prev, [key]: formatTime(next) };
+    });
+    setTimeError(null);
   };
 
   // Playback plays playFrom..playTo, inside the recording (empty = its start / its end).
@@ -574,6 +606,8 @@ function App() {
               setTimeError(null);
             }}
             onUsePins={rangeFromPins}
+            canStep={canStep}
+            onStep={stepTime}
             onConfirm={confirmTimes}
             onCancel={cancelTimes}
           />

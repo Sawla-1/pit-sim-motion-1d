@@ -148,7 +148,10 @@ export const KAREN_TIME_BUTTON = "pointer-events-auto h-9 w-9 flex items-center 
 // The ⏱ panel: a white card just under the time box (the Formula panel's look), over the scene and the charts
 export const KAREN_TIME_PANEL = "absolute right-2 top-12 max-sm:top-10 sideways:top-10 z-30 w-[min(260px,calc(100vw-16px))] rounded-2xl border-t-4 border-blue-600 bg-white shadow-xl p-3 flex flex-col gap-2";
 // A → B in the ⏱ panel: a small light button (greyed when there are not 2 pins)
-export const KAREN_PIN_RANGE_BUTTON = "self-start h-8 px-3 rounded-lg border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 cursor-pointer transition-colors enabled:hover:bg-slate-100 enabled:active:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed";
+// The ⏱ panel's − and + buttons, beside each time box. touch-none + select-none: holding a
+// finger on it repeats the step (no page scroll, no text pick). At the edge: grey (aria-disabled).
+export const KAREN_STEP_BUTTON = "h-8 w-8 shrink-0 rounded border border-slate-300 bg-slate-50 text-lg font-bold leading-none text-slate-700 cursor-pointer select-none touch-none transition-colors hover:bg-slate-100 active:bg-slate-200 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed disabled:opacity-40 disabled:cursor-not-allowed";
+export const KAREN_PIN_RANGE_BUTTON ="self-start h-8 px-3 rounded-lg border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 cursor-pointer transition-colors enabled:hover:bg-slate-100 enabled:active:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed";
 
 // The number box (Stitch look), on every screen and both tabs: beige, thin brown edge,
 // number + unit inside. The digits stay 16px, so iPhones don't zoom in.
